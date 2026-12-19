@@ -46,6 +46,23 @@ To build the project without running the binary, use Bazel's `build` subcommand:
 $ bazel build hello_world
 ```
 
+## Package a binary's runfiles
+
+On Bazel 9 and later, packagers that use the
+[rules_runfiles_group aspect](https://github.com/bazel-contrib/rules_runfiles_group)
+can request groups directly from `cc_binary` and `cc_test`. The packager opts in
+on its binary attribute. The target needs no extra attributes.
+
+* The target label names the executable and its installed default outputs.
+* `rules_cc#data` contains installed files that match a `data` target's outputs,
+  data runfiles or alias targets. A matching file and its aliases stay together
+  even if a library also supplies the file.
+* `rules_cc#runtime` contains the remaining runtime dependencies, including the
+  selected shared libraries and files inherited through C++ libraries.
+
+Empty dependency groups are omitted. When a runfiles tree contains synthetic
+empty files, the executable group preserves the complete tree.
+
 # Toolchains
 
 ## Default autoconfigured toolchain

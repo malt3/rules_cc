@@ -64,6 +64,14 @@ load("@bazel_features//:deps.bzl", "bazel_features_deps")
 
 bazel_features_deps()
 
+# Used by the runfiles group tests when this repository is the workspace root.
+http_archive(
+    name = "rules_runfiles_group",
+    integrity = "sha256-d6MvZIKKNEL0VLBzv0/2UORYFMMSNZhG2ODiSKwbw7E=",
+    strip_prefix = "rules_runfiles_group-1.0.0-rc.2",
+    url = "https://github.com/bazel-contrib/rules_runfiles_group/releases/download/v1.0.0-rc.2/rules_runfiles_group-v1.0.0-rc.2.tar.gz",
+)
+
 load("//cc:extensions.bzl", "compatibility_proxy_repo")
 
 compatibility_proxy_repo()

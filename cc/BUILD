@@ -26,6 +26,7 @@ filegroup(
     name = "all_files_for_testing",
     srcs = glob(["**"]) + [
         "//cc/private/rules_impl:srcs",
+        "//cc/private/runfiles_group:srcs",
         "//cc/private/toolchain:srcs",
     ],
 )
