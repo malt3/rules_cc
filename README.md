@@ -54,14 +54,25 @@ can request groups directly from `cc_binary` and `cc_test`. The packager opts in
 on its binary attribute. The target needs no extra attributes.
 
 * The target label names the executable and its installed default outputs.
-* `rules_cc#data` contains installed files that match a `data` target's outputs,
-  data runfiles or alias targets. A matching file and its aliases stay together
-  even if a library also supplies the file.
-* `rules_cc#runtime` contains the remaining runtime dependencies, including the
-  selected shared libraries and files inherited through C++ libraries.
+* A dependency keeps its groups when its assigned files and links exactly
+  match its default runfiles. For a different view or an opaque dependency
+  such as a filegroup, the dependency label names just the files and links
+  that the binary takes from it.
+* The generating target's label names remaining installed shared libraries.
+  An imported library listed as data stays with its installed solib alias.
+  A relocated DLL stays with its matching library when unambiguous.
+  A runtime file with no separate owner gets a group named
+  `rules_cc#runtime/<short_path>`.
 
-Empty dependency groups are omitted. When a runfiles tree contains synthetic
-empty files, the executable group preserves the complete tree.
+Shared files and their runfiles symlinks have one owner. Explicit data
+runfiles and source files take priority over runfiles from `dynamic_deps`,
+`deps` and `srcs`, followed by additional outputs installed through `data`.
+Intact data trees take priority over overlapping filegroups. Declaration
+order breaks ties. Use a packaging policy to limit the layer count.
+
+Synthetic empty files depend on a supplier that Starlark cannot copy to a
+subset of a runfiles tree. The executable group preserves the complete tree
+in that case.
 
 # Toolchains
 

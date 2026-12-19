@@ -20,7 +20,11 @@ filegroup(
 bzl_library(
     name = "describe",
     srcs = ["describe.bzl"],
-    deps = ["@rules_runfiles_group//runfiles_group:describe"],
+    deps = [
+        "//cc/common:cc_info",
+        "//cc/common:cc_shared_library_info",
+        "@rules_runfiles_group//runfiles_group:describe",
+    ],
 )
 
 cc_executable_describer(

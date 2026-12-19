@@ -1,22 +1,42 @@
 """Exercise both the producer and consumer sides of a C++ data edge."""
 
 load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
+load("@rules_runfiles_group//runfiles_group:identity_packager.bzl", "RunfilesGroupIdentityInfo")
 load("@rules_runfiles_group//runfiles_group:packager.bzl", "packager")
 load("//cc/common:cc_info.bzl", "CcInfo")
 
-def _describe_aliases(target, ctx):
-    return describe.node(add = [describe.entry(name = ctx.label, content = target[DefaultInfo].default_runfiles)])
+def _describe_fixture(target, _ctx):
+    return describe.node(add = [
+        describe.entry(name = "fixture#" + f.basename, content = depset([f]))
+        for f in target[DefaultInfo].default_runfiles.files.to_list()
+    ])
 
-aliases_describer = describe.make_describer_rule(describe = _describe_aliases)
+fixture_describer = describe.make_describer_rule(describe = _describe_fixture)
+
+def _source(ctx):
+    resources = [ctx.actions.declare_file(name) for name in ["apple", "banana"]]
+    for f in resources:
+        ctx.actions.write(f, f.basename)
+    return [DefaultInfo(files = depset([ctx.file.src]), runfiles = ctx.runfiles(files = resources))]
+
+reader_source = rule(
+    implementation = _source,
+    attrs = {
+        "src": attr.label(allow_single_file = True),
+        "_aspect_rule_hints": attr.label_list(default = [Label(":fixture_describer")]),
+        "_runfiles_group_attrs": attr.string_list(),
+    },
+)
 
 def _aliases(ctx):
     # Deliberately give a described dependency different default and data
     # runfiles. Forwarding its normal groups would package the header.
     return [DefaultInfo(
-        files = depset(),
+        # The payload is also a separate filegroup's actual runfile.
+        files = depset([ctx.file.payload]),
         default_runfiles = ctx.runfiles(files = [ctx.file.header]),
         data_runfiles = ctx.runfiles(
-            files = [ctx.file.payload],
+            files = [ctx.file.alias_target],
             symlinks = {"payload_alias": ctx.file.alias_target},
             root_symlinks = {"cc_fixture_root": ctx.file.alias_target},
         ),
@@ -28,7 +48,7 @@ data_aliases = rule(
         "header": attr.label(allow_single_file = True),
         "alias_target": attr.label(allow_single_file = True),
         "payload": attr.label(allow_single_file = True),
-        "_aspect_rule_hints": attr.label_list(default = [Label(":aliases_describer")]),
+        "_aspect_rule_hints": attr.label_list(default = [Label(":fixture_describer")]),
         "_runfiles_group_attrs": attr.string_list(),
     },
 )
@@ -57,16 +77,28 @@ def _impl(ctx):
     if len(limited.outputs) != 2 or _file_set(packager.files(limited.outputs[-1])) != own:
         issues.append("Expected the dependencies to merge first")
 
-    data = outputs.get("rules_cc#data")
-    runtime = outputs.get("rules_cc#runtime")
-    if bool(data) != ctx.attr.direct_data:
-        issues.append("Unexpected data group in %s" % outputs.keys())
-    expected = [ctx.file.alias_target, ctx.file.payload]
-    if data:
-        files = packager.files(data).to_list()
-        if len(files) != len(expected) or not all([f in files for f in expected]):
-            issues.append("Expected %s in the data group, got %s" % (expected, files))
-    support = data or runtime
+    direct = outputs.get(str(Label(":payload_group")))
+    aliases = outputs.get(str(Label(":links")))
+    runtime = outputs.get(str(ctx.attr.library.label))
+    if ctx.attr.nested:
+        nested = outputs.get(str(ctx.attr.nested.label))
+        if not nested or packager.files(nested).to_list() != [ctx.attr.nested[DefaultInfo].files_to_run.executable]:
+            issues.append("Expected the nested reader's own executable group")
+    if ctx.attr.direct_data:
+        for name in ["apple", "banana"]:
+            resource = outputs.get("fixture#" + name)
+            if not resource or [f.basename for f in packager.files(resource).to_list()] != [name]:
+                issues.append("Missing forwarded source group for " + name)
+        for part in binary[RunfilesGroupIdentityInfo].shared.to_list():
+            if part.name == Label(":payload_group") and part.pieces:
+                issues.append("Alias caused repeated materialization of :payload_group")
+        if not direct or packager.files(direct).to_list() != [ctx.file.payload]:
+            issues.append("Expected the opaque filegroup to own only the payload")
+        if not aliases or packager.files(aliases).to_list() != [ctx.file.alias_target]:
+            issues.append("Expected the projected data edge to own only its alias target")
+    elif direct or aliases:
+        issues.append("Unexpected direct data groups")
+    support = aliases if ctx.attr.direct_data else runtime
     if support:
         rf = packager.runfiles(ctx, support)
         for path, links in [("payload_alias", rf.symlinks), ("cc_fixture_root", rf.root_symlinks)]:
@@ -74,8 +106,8 @@ def _impl(ctx):
                 issues.append("Missing or unexpected alias for " + path)
 
     runtime_files = packager.files(runtime).to_list() if runtime else []
-    if not data:
-        for resource in expected:
+    if not ctx.attr.direct_data:
+        for resource in [ctx.file.alias_target, ctx.file.payload]:
             if resource not in runtime_files:
                 issues.append("Missing transitive runtime file " + resource.short_path)
     inputs = ctx.attr.library[CcInfo].linking_context.linker_inputs.to_list()
@@ -97,6 +129,7 @@ membership_test = rule(
     attrs = {
         "binary": attr.label(aspects = [packager.aspect]),
         "direct_data": attr.bool(),
+        "nested": attr.label(),
         "dynamic": attr.bool(),
         "library": attr.label(providers = [CcInfo]),
         "alias_target": attr.label(allow_single_file = True),

@@ -1,14 +1,14 @@
 load("@bazel_features//:features.bzl", "bazel_features")
 load("@rules_runfiles_group//runfiles_group:runfiles_group_analysis_test.bzl", "runfiles_group_analysis_test")
 load("//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load(":membership.bzl", "aliases_describer", "data_aliases", "membership_test")
+load(":membership.bzl", "data_aliases", "fixture_describer", "membership_test", "reader_source")
 
 licenses(["notice"])
 
-aliases_describer(name = "aliases_describer")
+fixture_describer(name = "fixture_describer")
 
 data_aliases(
-    name = "aliases",
+    name = "links",
     alias_target = "alias.txt",
     header = "answer.h",
     payload = "payload.txt",
@@ -18,21 +18,38 @@ cc_library(
     name = "answer",
     srcs = ["answer.cc"],
     hdrs = ["answer.h"],
-    # Only this library installs alias.txt at its ordinary file path.
+    # Supply the physical files independently of the aliases.
     data = [
         "alias.txt",
-        ":aliases",
+        "payload.txt",
+        ":links",
     ],
+)
+
+filegroup(
+    name = "payload_group",
+    srcs = ["payload.txt"],
+)
+
+reader_source(
+    name = "source",
+    src = "reader.cc",
+)
+
+alias(
+    name = "repeated",
+    actual = ":payload_group",
 )
 
 # The payload and aliases reach this binary both directly and through
 # :answer. The test below gets them exclusively through the library.
 cc_binary(
     name = "reader",
-    srcs = ["reader.cc"],
+    srcs = [":source"],
     data = [
-        "payload.txt",
-        ":aliases",
+        ":links",
+        ":payload_group",
+        ":repeated",
     ],
     linkstatic = False,
     deps = [
@@ -51,11 +68,28 @@ cc_test(
     ],
 )
 
+# This data edge consumes the reader's own runfiles, so it should retain
+# the reader's internal groups even where the parent needs the same files.
+cc_test(
+    name = "bundled_reader_test",
+    srcs = ["reader.cc"],
+    data = [
+        ":payload_group",
+        ":reader",
+    ],
+    linkstatic = True,
+    deps = [
+        ":answer",
+        "//cc/runfiles",
+    ],
+)
+
 runfiles_group_analysis_test(
     name = "completeness_test",
     binaries = [
         ":reader",
         ":reader_test",
+        ":bundled_reader_test",
     ],
     overlapping_group_behavior = "error",
     require_describer = bazel_features.cc.cc_common_is_in_rules_cc,
@@ -97,6 +131,21 @@ membership_test(
         "//conditions:default": False,
     }),
     library = ":answer",
+    payload = "payload.txt",
+    target_compatible_with = _LINUX,
+)
+
+membership_test(
+    name = "forwarding_test",
+    alias_target = "alias.txt",
+    binary = ":bundled_reader_test",
+    direct_data = True,
+    dynamic = select({
+        ":force_static": False,
+        "//conditions:default": True,
+    }),
+    library = ":answer",
+    nested = ":reader",
     payload = "payload.txt",
     target_compatible_with = _LINUX,
 )
