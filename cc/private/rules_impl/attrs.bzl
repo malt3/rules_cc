@@ -310,6 +310,10 @@ Whether to encode build information into the binary. Possible values:
 
 # buildifier: disable=attr-licenses
 cc_binary_attrs = common_attrs | get_postmark_attrs() | {
+    # The packaging aspect partitions the final runfiles tree. Only the link knows
+    # which transitive C++ libraries actually reach the executable.
+    "_aspect_rule_hints": attr.label_list(default = [Label("//cc/private/runfiles_group:executable")]),
+    "_runfiles_group_attrs": attr.string_list(default = ["data", "dynamic_deps", "deps", "srcs"]),
     "deps": attr.label_list(
         allow_files = semantics.ALLOWED_FILES_IN_DEPS,
         allow_rules = semantics.ALLOWED_RULES_IN_DEPS + semantics.ALLOWED_RULES_WITH_WARNINGS_IN_DEPS,
