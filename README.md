@@ -46,6 +46,44 @@ To build the project without running the binary, use Bazel's `build` subcommand:
 $ bazel build hello_world
 ```
 
+## Package a binary's runfiles
+
+On Bazel 9 and later, packagers that use the
+[rules_runfiles_group aspect](https://github.com/bazel-contrib/rules_runfiles_group)
+can request groups directly from `cc_binary` and `cc_test`. The packager opts in
+on its binary attribute. The target needs no extra attributes.
+
+* The target label names the executable and its installed default outputs.
+* A dependency keeps its groups when its assigned files and links cover
+  its default runfiles exactly. Additional outputs installed alongside a
+  nested executable get a separate `rules_cc#outputs/<label>` group.
+  Other additional outputs use the dependency label.
+* For an opaque dependency such as a filegroup, the dependency label names
+  the files and links the binary takes from it. This also applies to partial
+  trees. The aspect can forward a complete description or replace an edge,
+  but cannot remove individual files from a packager's groups.
+* The generating target's label names remaining installed shared libraries.
+  An imported library listed as data stays with its installed solib alias.
+  A relocated DLL stays with its matching library when unambiguous.
+  A runtime file with no separate owner gets a group named
+  `rules_cc#runtime/<short_path>`.
+
+Shared files and their runfiles symlinks have one owner. Explicit data
+runfiles and source files take priority over runfiles from `dynamic_deps`,
+`deps` and `srcs`, followed by additional outputs installed through `data`.
+Among overlapping data trees, a complete tree with its own executable
+takes priority, followed by other complete trees, then partial trees.
+A filegroup can itself have a complete tree. Declaration order breaks ties.
+Use a packaging policy to limit the layer count.
+
+A Python dependency can generate empty `__init__.py` files even for modules
+added by its parent. The aspect detects this with an analysis-only merge.
+It keeps the supplier on an intact runfiles contribution so a packager can
+recompute initializers after directory symlinks hide modules. An unchanged
+nested executable can keep its groups. When inputs overlap or the parent
+changes the synthetic paths, the executable group combines the pieces.
+Starlark cannot copy the supplier to an arbitrary subset.
+
 # Toolchains
 
 ## Default autoconfigured toolchain
